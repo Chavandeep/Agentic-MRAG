@@ -2,6 +2,9 @@ import streamlit as st
 import requests
 import json
 import time
+import urllib3
+
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 # ─── PAGE CONFIG ───
 st.set_page_config(
@@ -179,16 +182,52 @@ for key, default in [
 
 
 # ─── HELPERS ───
-def api_call(path, method="GET", **kwargs):
+def api_call(path, method="GET", files=None, json_data=None):
+
+    if not st.session_state.backend_url:
+        return None, "Backend URL not set"
+
     url = st.session_state.backend_url.rstrip("/") + path
+
     try:
-        r = requests.request(method, url, timeout=300, **kwargs)
+
+        if method == "GET":
+
+            r = requests.get(
+                url,
+                timeout=300,
+                verify=False
+            )
+
+        elif method == "POST":
+
+            r = requests.post(
+                url,
+                files=files,
+                json=json_data,
+                timeout=300,
+                verify=False
+            )
+
+        else:
+            return None, f"Unsupported method: {method}"
+
         r.raise_for_status()
-        return r.json(), None
-    except requests.exceptions.ConnectionError:
-        return None, "Cannot reach backend — is Colab running?"
+
+        try:
+            return r.json(), None
+        except:
+            return {"success": True}, None
+
+    except requests.exceptions.ConnectionError as e:
+        return None, f"Connection Error: {str(e)}"
+
     except requests.exceptions.Timeout:
         return None, "Request timed out."
+
+    except requests.exceptions.HTTPError as e:
+        return None, f"HTTP Error: {str(e)}"
+
     except Exception as e:
         return None, str(e)
 
@@ -257,21 +296,47 @@ with st.sidebar:
 
     c1, c2 = st.columns([2, 1])
     with c1:
-        if st.button("Connect", key="btn_connect"):
-            if url_input.strip():
-                st.session_state.backend_url = url_input.strip()
-                data, err = api_call("/health")
-                if data:
+     if st.button("Connect", key="btn_connect"):
+
+        backend = url_input.strip()
+
+        if backend:
+
+            st.session_state.backend_url = backend
+
+            try:
+
+                r = requests.get(
+                    backend + "/health",
+                    timeout=20,
+                    verify=False
+                )
+
+                if r.status_code == 200:
+
                     st.session_state.connected = True
+
                     d2, _ = api_call("/documents")
+
                     if d2:
-                        st.session_state.documents = {d["doc_id"]: d for d in d2.get("documents", [])}
+                        st.session_state.documents = {
+                            d["doc_id"]: d
+                            for d in d2.get("documents", [])
+                        }
+
+                    st.success("Connected!")
                     st.rerun()
+
                 else:
                     st.session_state.connected = False
-                    st.error(err)
-            else:
-                st.warning("Enter a URL first.")
+                    st.error("Backend not responding.")
+
+            except Exception as e:
+                st.session_state.connected = False
+                st.error(str(e))
+
+        else:
+            st.warning("Enter a URL first.")
     with c2:
         if st.session_state.connected:
             st.markdown('<div class="status-badge online"><span class="status-dot"></span>LIVE</div>', unsafe_allow_html=True)
@@ -290,8 +355,17 @@ with st.sidebar:
                 if not st.session_state.connected:
                     st.error("Connect to backend first."); break
                 with st.spinner(f"Ingesting {f.name}..."):
-                    data, err = api_call("/ingest", method="POST",
-                                         files={"file": (f.name, f.getvalue(), "application/pdf")})
+                    data, err = api_call(
+    "/ingest",
+    method="POST",
+    files={
+        "file": (
+            f.name,
+            f.getvalue(),
+            "application/pdf"
+        )
+    }
+)
                 if data:
                     st.session_state.documents[data["doc_id"]] = data
                     st.success(f"✓ {f.name} — {data['pages_indexed']} pages")
@@ -361,7 +435,11 @@ with tab_query:
 
             with st.spinner("Agent is thinking..."):
                 data, err = api_call("/query", method="POST",
-                                      json={"question": question, "ground_truth": ground_truth, "run_eval": run_eval})
+                                      json_data={
+    "question": question,
+    "ground_truth": ground_truth,
+    "run_eval": run_eval
+})
 
             pipe_box.markdown(render_pipeline(all_done=True), unsafe_allow_html=True)
 
