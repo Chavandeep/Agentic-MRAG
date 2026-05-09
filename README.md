@@ -8,7 +8,7 @@ Built as a Final Year BE Project focused on improving document understanding and
 
 ## Result
 
-<img width="1600" height="1035" alt="UI 1" src="https://github.com/user-attachments/assets/8d24c818-c61f-4945-a805-82d5ef92a8bd" />
+<img width="1600" height="1035" alt="UI 1" src="https://github.com/user-attachments/assets/bec7fa7e-c3a1-4927-b176-c6627aa71236" />
 
 ---
 
